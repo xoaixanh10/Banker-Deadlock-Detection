@@ -1,135 +1,14 @@
-#include <iostream>
-#include <fstream>
-#include <sstream>
-#include <vector>
-#include <string>
+#include "Khung_code.cpp"
+
 #include <chrono>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
 
 using namespace std;
 
-struct State {
-    int n = 0;
-    int m = 0;
-    vector<int> available;
-    vector<vector<int>> maximum;
-    vector<vector<int>> allocation;
-    vector<vector<int>> request;
-    vector<bool> terminated;
-};
-
-struct SafetyResult {
-    bool safe = false;
-    vector<int> sequence;
-};
-
-struct DetectionResult {
-    vector<int> deadlocked;
-};
-
-static bool canFinish(const State& s, int processId, const vector<int>& work) {
-    if (processId < 0 || processId >= s.n) return false;
-    if (processId >= (int)s.maximum.size()) return false;
-
-    const vector<int>& need = s.maximum[processId];
-    const vector<int>& alloc = s.allocation[processId];
-
-    for (int j = 0; j < s.m; ++j) {
-        int needValue = (j < (int)need.size()) ? need[j] - alloc[j] : 0;
-        if (needValue < 0) needValue = 0;
-        if (needValue > work[j]) {
-            return false;
-        }
-    }
-    return true;
-}
-
-SafetyResult bankerSafety(const State& s) {
-    SafetyResult res;
-    if (s.n <= 0 || s.m <= 0) {
-        return res;
-    }
-
-    vector<int> work = s.available;
-    vector<bool> finish(s.n, false);
-    vector<int> sequence;
-
-    bool progress = true;
-    while (progress) {
-        progress = false;
-        for (int i = 0; i < s.n; ++i) {
-            if (finish[i]) continue;
-            if (canFinish(s, i, work)) {
-                for (int j = 0; j < s.m; ++j) {
-                    if (j < (int)s.allocation[i].size()) {
-                        work[j] += s.allocation[i][j];
-                    }
-                }
-                finish[i] = true;
-                sequence.push_back(i);
-                progress = true;
-            }
-        }
-    }
-
-    res.safe = true;
-    for (bool f : finish) {
-        if (!f) {
-            res.safe = false;
-            break;
-        }
-    }
-    res.sequence = sequence;
-    return res;
-}
-
-DetectionResult deadlockDetection(const State& s) {
-    DetectionResult result;
-    if (s.n <= 0) {
-        return result;
-    }
-
-    vector<int> work = s.available;
-    for (int i = 0; i < s.n; ++i) {
-        if (i < (int)s.terminated.size() && s.terminated[i]) continue;
-
-        bool hasRequest = false;
-        bool blocked = false;
-        for (int j = 0; j < s.m; ++j) {
-            int req = (j < (int)s.request[i].size()) ? s.request[i][j] : 0;
-            int alloc = (j < (int)s.allocation[i].size()) ? s.allocation[i][j] : 0;
-            if (req > 0 || alloc > 0) {
-                hasRequest = true;
-            }
-            if (req > work[j]) {
-                blocked = true;
-            }
-        }
-
-        if (hasRequest && blocked) {
-            result.deadlocked.push_back(i);
-        }
-    }
-
-    return result;
-}
-
-void recoverTerminate(State& s, int processId) {
-    if (processId < 0 || processId >= s.n) return;
-    if (processId >= (int)s.terminated.size()) {
-        s.terminated.resize(s.n, false);
-    }
-
-    for (int j = 0; j < s.m; ++j) {
-        if (j < (int)s.allocation[processId].size()) {
-            s.available[j] += s.allocation[processId][j];
-            s.allocation[processId][j] = 0;
-        }
-        if (j < (int)s.request[processId].size()) {
-            s.request[processId][j] = 0;
-        }
-    }
-    s.terminated[processId] = true;
-}
 
 // ==========================================
 // - THANH VIEN 5: CSV, TEST SUITE & BENCHMARK -
@@ -231,12 +110,30 @@ bool loadCsv(const string& fileName, State& s, string& error) {
     tempState.m = tempState.available.size();
     tempState.n = tempState.allocation.size();
 
+    if (tempState.n <= 0 || tempState.m <= 0) {
+        error = "Loi: File CSV phai co it nhat mot tien trinh va mot loai tai nguyen.";
+        return false;
+    }
+
     if (tempState.maximum.size() != (size_t)tempState.n) {
         error = "Loi: So luong tien trinh giua Allocation va Max khong dong nhat.";
         return false;
     }
+    if (tempState.request.size() != (size_t)tempState.n) {
+        error = "Loi: So luong tien trinh trong Request khong khop voi Allocation.";
+        return false;
+    }
 
-    // Khoi tao marray terminated ban dau
+    for (int i = 0; i < tempState.n; ++i) {
+        if (tempState.allocation[i].size() != (size_t)tempState.m ||
+            tempState.maximum[i].size() != (size_t)tempState.m ||
+            tempState.request[i].size() != (size_t)tempState.m) {
+            error = "Loi: So cot trong Allocation, Max hoac Request khong khop voi Available.";
+            return false;
+        }
+    }
+
+    // Khoi tao mang terminated ban dau
     tempState.terminated.assign(tempState.n, false);
 
     // Gan vao State goc sau khi da kiem tra hop le
@@ -306,10 +203,10 @@ void runTests() {
     // Ca kiem thu 3: Deadlock Detection - Phat hien Deadlock
     {
         State s;
-        s.n = 3; s.m = 2;
+        s.n = 2; s.m = 2;
         s.available = {0, 0};
-        s.allocation = {{1, 0}, {0, 1}, {1, 1}};
-        s.request = {{0, 1}, {1, 0}, {0, 0}};
+        s.allocation = {{1, 0}, {0, 1}};
+        s.request = {{0, 1}, {1, 0}};
         s.terminated.assign(s.n, false);
 
         DetectionResult res = deadlockDetection(s);
@@ -319,10 +216,10 @@ void runTests() {
     // Ca kiem thu 4: Recovery - Mo phong ket thuc tien trinh giai phong tai nguyen
     {
         State s;
-        s.n = 3; s.m = 2;
+        s.n = 2; s.m = 2;
         s.available = {0, 0};
-        s.allocation = {{1, 0}, {0, 1}, {1, 1}};
-        s.request = {{0, 1}, {1, 0}, {0, 0}};
+        s.allocation = {{1, 0}, {0, 1}};
+        s.request = {{0, 1}, {1, 0}};
         s.terminated.assign(s.n, false);
 
         recoverTerminate(s, 0); // Huy P0
@@ -366,10 +263,4 @@ void runBenchmark() {
     duration = end - start;
     cout << "Benchmark Deadlock Detection (N=" << s.n << ", M=" << s.m << "): " 
          << duration.count() << " ms\n\n";
-}
-
-int main() {
-    runTests();
-    runBenchmark();
-    return 0;
 }
